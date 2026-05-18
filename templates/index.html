@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cybersec Analytics</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0f172a;color:#e2e8f0;font-family:monospace;font-size:13px}
+  header{background:#1e293b;border-bottom:1px solid #334155;padding:1rem 1.5rem;display:flex;align-items:center;gap:1rem}
+  header h1{color:#4ade80;font-size:1.1rem;letter-spacing:.05em}
+  header .stats{margin-left:auto;display:flex;gap:1.5rem;color:#94a3b8;font-size:.85rem}
+  header .stats span b{color:#e2e8f0}
+  .toolbar{padding:.75rem 1.5rem;display:flex;gap:.75rem;align-items:center;border-bottom:1px solid #1e293b}
+  .toolbar input{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:.35rem .6rem;border-radius:4px;font-family:monospace;font-size:12px;width:260px}
+  .toolbar input::placeholder{color:#475569}
+  .toolbar label{color:#64748b;font-size:.8rem;display:flex;align-items:center;gap:.35rem;cursor:pointer}
+  .toolbar label input[type=checkbox]{accent-color:#4ade80}
+  .btn-refresh{margin-left:auto;background:#166534;color:#4ade80;border:1px solid #4ade80;padding:.35rem .8rem;border-radius:4px;cursor:pointer;font-family:monospace;font-size:12px}
+  .btn-refresh:hover{background:#14532d}
+  .wrap{padding:1rem 1.5rem}
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;padding:.5rem .6rem;color:#64748b;font-weight:normal;border-bottom:1px solid #1e293b;white-space:nowrap;cursor:pointer;user-select:none}
+  th:hover{color:#94a3b8}
+  th .sort-icon{margin-left:.25rem;opacity:.4}
+  th.sorted .sort-icon{opacity:1;color:#4ade80}
+  td{padding:.45rem .6rem;border-bottom:1px solid #1a2540;vertical-align:top}
+  tr.host-row{cursor:pointer}
+  tr.host-row:hover td{background:#1e293b}
+  tr.alive-yes td:first-child{border-left:2px solid #4ade80}
+  tr.alive-no td:first-child{border-left:2px solid #334155}
+  tr.has-exploit td:first-child{border-left:2px solid #f87171}
+  .mac{color:#7dd3fc;font-size:12px}
+  .ip-list{color:#94a3b8;font-size:11px}
+  .hostname{color:#e2e8f0}
+  .ports{color:#fb923c;font-size:11px;max-width:280px;word-break:break-all}
+  .badge{display:inline-block;padding:.1rem .35rem;border-radius:3px;font-size:11px}
+  .badge-up{background:#14532d;color:#4ade80}
+  .badge-down{background:#1e293b;color:#475569}
+  .badge-vuln{background:#450a0a;color:#f87171}
+  .badge-exploit{background:#7f1d1d;color:#fca5a5}
+  .badge-ok{background:#1e293b;color:#475569}
+  .ts{color:#475569;font-size:11px;white-space:nowrap}
+  tr.detail-row td{background:#0c1525;padding:0}
+  .detail-inner{padding:.75rem 1rem;display:none}
+  .detail-inner.open{display:block}
+  .detail-inner h3{color:#94a3b8;font-size:11px;margin-bottom:.5rem}
+  .cve-table{width:100%;border-collapse:collapse;margin-top:.25rem}
+  .cve-table th{color:#475569;font-size:10px;padding:.25rem .4rem;border-bottom:1px solid #1e293b}
+  .cve-table td{color:#94a3b8;font-size:11px;padding:.3rem .4rem;border-bottom:1px solid #1a2540}
+  .cve-table td a{color:#7dd3fc;text-decoration:none}
+  .cve-table td a:hover{text-decoration:underline}
+  .score-crit{color:#f87171}
+  .score-high{color:#fb923c}
+  .score-med{color:#fbbf24}
+  .score-low{color:#94a3b8}
+  .no-data{color:#334155;padding:2rem;text-align:center}
+  #loading{color:#4ade80;padding:2rem;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>&#x2B21; Cybersec Analytics</h1>
+  <div class="stats">
+    <span>Hosts: <b id="stat-total">—</b></span>
+    <span>Alive: <b id="stat-alive">—</b></span>
+    <span>With vulns: <b id="stat-vuln">—</b></span>
+    <span>With exploits: <b id="stat-exploit">—</b></span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <input id="search" type="text" placeholder="Filter by MAC, IP or hostname…">
+  <label><input type="checkbox" id="only-alive"> Alive only</label>
+  <label><input type="checkbox" id="only-vuln"> With vulns only</label>
+  <button class="btn-refresh" onclick="load()">&#8635; Refresh</button>
+</div>
+
+<div class="wrap">
+  <div id="loading">Loading…</div>
+  <table id="hosts-table" style="display:none">
+    <thead>
+      <tr>
+        <th data-col="mac">MAC <span class="sort-icon">↕</span></th>
+        <th data-col="vendor">Vendor <span class="sort-icon">↕</span></th>
+        <th data-col="ips">IPs</th>
+        <th data-col="hostnames">Hostname</th>
+        <th data-col="ports">Open Ports</th>
+        <th data-col="last_seen" class="sorted">Last Seen <span class="sort-icon">↓</span></th>
+        <th data-col="first_seen">First Seen <span class="sort-icon">↕</span></th>
+        <th data-col="alive">Status <span class="sort-icon">↕</span></th>
+        <th data-col="vuln_count">Vulns <span class="sort-icon">↕</span></th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div id="no-data" class="no-data" style="display:none">No hosts found.</div>
+</div>
+
+<script>
+let _hosts = [];
+let _sortCol = 'last_seen';
+let _sortAsc = false;
+let _openMac = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function scoreClass(s) {
+  if (s >= 9) return 'score-crit';
+  if (s >= 7) return 'score-high';
+  if (s >= 4) return 'score-med';
+  return 'score-low';
+}
+
+async function load() {
+  document.getElementById('loading').style.display = 'block';
+  document.getElementById('hosts-table').style.display = 'none';
+  document.getElementById('no-data').style.display = 'none';
+  _openMac = null;
+  try {
+    const r = await fetch('/api/hosts');
+    _hosts = await r.json();
+  } catch(e) {
+    document.getElementById('loading').textContent = 'Failed to load data.';
+    return;
+  }
+  document.getElementById('loading').style.display = 'none';
+  updateStats();
+  render();
+}
+
+function updateStats() {
+  document.getElementById('stat-total').textContent = _hosts.length;
+  document.getElementById('stat-alive').textContent = _hosts.filter(h=>h.alive).length;
+  document.getElementById('stat-vuln').textContent = _hosts.filter(h=>h.vuln_count>0).length;
+  document.getElementById('stat-exploit').textContent = _hosts.filter(h=>h.has_exploit).length;
+}
+
+function filtered() {
+  const q = document.getElementById('search').value.toLowerCase();
+  const onlyAlive = document.getElementById('only-alive').checked;
+  const onlyVuln  = document.getElementById('only-vuln').checked;
+  return _hosts.filter(h => {
+    if (onlyAlive && !h.alive) return false;
+    if (onlyVuln && h.vuln_count === 0) return false;
+    if (!q) return true;
+    return h.mac.toLowerCase().includes(q)
+      || h.ips.some(ip => ip.includes(q))
+      || h.hostnames.some(n => n.toLowerCase().includes(q));
+  });
+}
+
+function sorted(list) {
+  return [...list].sort((a, b) => {
+    let av = a[_sortCol], bv = b[_sortCol];
+    if (Array.isArray(av)) av = av.join(',');
+    if (Array.isArray(bv)) bv = bv.join(',');
+    if (typeof av === 'boolean') av = av ? 1 : 0;
+    if (typeof bv === 'boolean') bv = bv ? 1 : 0;
+    if (av < bv) return _sortAsc ? -1 : 1;
+    if (av > bv) return _sortAsc ? 1 : -1;
+    return 0;
+  });
+}
+
+function render() {
+  const list = sorted(filtered());
+  const tbody = document.getElementById('tbody');
+  const table = document.getElementById('hosts-table');
+  const noData = document.getElementById('no-data');
+
+  if (list.length === 0) {
+    table.style.display = 'none';
+    noData.style.display = 'block';
+    return;
+  }
+  table.style.display = 'table';
+  noData.style.display = 'none';
+
+  tbody.innerHTML = list.map(h => {
+    const statusCls = h.has_exploit ? 'has-exploit' : (h.alive ? 'alive-yes' : 'alive-no');
+    const vuln = h.vuln_count > 0
+      ? `<span class="badge ${h.has_exploit?'badge-exploit':'badge-vuln'}">${h.vuln_count}${h.has_exploit?' ⚡':''}</span>`
+      : `<span class="badge badge-ok">—</span>`;
+    const alive = h.alive
+      ? `<span class="badge badge-up">alive</span>`
+      : `<span class="badge badge-down">offline</span>`;
+    const ports = h.ports.length
+      ? `<span class="ports">${h.ports.map(esc).join(', ')}</span>`
+      : '<span style="color:#334155">—</span>';
+    const hostname = h.hostnames.length
+      ? `<span class="hostname">${esc(h.hostnames[0])}</span>${h.hostnames.length>1?` <span style="color:#475569">+${h.hostnames.length-1}</span>`:''}`
+      : '<span style="color:#334155">—</span>';
+
+    const vendorStr = h.vendor ? `<span style="color:#94a3b8">${esc(h.vendor)}</span>` : '<span style="color:#334155">—</span>';
+    return `
+<tr class="host-row ${statusCls}" data-mac="${esc(h.mac)}" onclick="toggleDetail('${esc(h.mac)}')">
+  <td><span class="mac">${esc(h.mac)}</span></td>
+  <td>${vendorStr}</td>
+  <td><span class="ip-list">${h.ips.map(esc).join('<br>')}</span></td>
+  <td>${hostname}</td>
+  <td>${ports}</td>
+  <td><span class="ts">${esc(h.last_seen)}</span></td>
+  <td><span class="ts">${esc(h.first_seen)}</span></td>
+  <td>${alive}</td>
+  <td>${vuln}</td>
+</tr>
+<tr class="detail-row" id="detail-${esc(h.mac).replace(/:/g,'-')}">
+  <td colspan="9"><div class="detail-inner" id="inner-${esc(h.mac).replace(/:/g,'-')}">Loading…</div></td>
+</tr>`;
+  }).join('');
+}
+
+async function toggleDetail(mac) {
+  const id = mac.replace(/:/g, '-');
+  const inner = document.getElementById('inner-' + id);
+  if (!inner) return;
+
+  if (inner.classList.contains('open')) {
+    inner.classList.remove('open');
+    _openMac = null;
+    return;
+  }
+
+  // Close previously open
+  if (_openMac) {
+    const prevId = _openMac.replace(/:/g, '-');
+    const prev = document.getElementById('inner-' + prevId);
+    if (prev) prev.classList.remove('open');
+  }
+
+  _openMac = mac;
+  inner.classList.add('open');
+
+  if (inner.dataset.loaded) return;
+  inner.dataset.loaded = '1';
+
+  try {
+    const r = await fetch('/api/vulns/' + encodeURIComponent(mac));
+    const vulns = await r.json();
+    const host = _hosts.find(h => h.mac === mac) || {};
+
+    inner.innerHTML = `
+<h3>&#x25B8; ${esc(mac)} — ${host.ips ? host.ips.join(', ') : ''} ${host.hostnames && host.hostnames.length ? '('+host.hostnames.join(', ')+')' : ''}</h3>
+${vulns.length === 0
+  ? '<p style="color:#475569;margin-top:.5rem">No vulnerabilities recorded.</p>'
+  : `<table class="cve-table">
+<thead><tr><th>ID</th><th>Score</th><th>Type</th><th>Link</th></tr></thead>
+<tbody>
+${vulns.map(v=>`
+<tr>
+  <td style="font-family:monospace">${esc(v.id)}</td>
+  <td class="${scoreClass(v.score)}">${v.score.toFixed(1)}</td>
+  <td>${v.exploit?'<span class="badge badge-exploit">EXPLOIT</span>':'CVE'}</td>
+  <td><a href="${esc(v.url)}" target="_blank" rel="noopener">vulners ↗</a></td>
+</tr>`).join('')}
+</tbody></table>`}`;
+  } catch(e) {
+    inner.innerHTML = '<p style="color:#f87171">Failed to load vulnerabilities.</p>';
+  }
+}
+
+// Sort on header click
+document.querySelectorAll('th[data-col]').forEach(th => {
+  th.addEventListener('click', () => {
+    const col = th.dataset.col;
+    if (_sortCol === col) {
+      _sortAsc = !_sortAsc;
+    } else {
+      _sortCol = col;
+      _sortAsc = col !== 'last_seen';
+    }
+    document.querySelectorAll('th[data-col]').forEach(t => {
+      t.classList.remove('sorted');
+      t.querySelector('.sort-icon').textContent = '↕';
+    });
+    th.classList.add('sorted');
+    th.querySelector('.sort-icon').textContent = _sortAsc ? '↑' : '↓';
+    render();
+  });
+});
+
+document.getElementById('search').addEventListener('input', render);
+document.getElementById('only-alive').addEventListener('change', render);
+document.getElementById('only-vuln').addEventListener('change', render);
+
+load();
+</script>
+</body>
+</html>

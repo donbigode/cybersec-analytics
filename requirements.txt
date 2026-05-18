@@ -1,0 +1,2 @@
+flask>=3.0
+mac-vendor-lookup>=0.1.11
