@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from parsers.hosts import aggregate_hosts
 from parsers.vulns import load_vulns, _parse_vuln_string
+from parsers.cameras import parse_m3u, check_deps
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -167,3 +168,75 @@ def test_load_vulns_no_vulns_for_mac():
 def test_load_vulns_missing_file():
     d = _make_data_dir({})
     assert load_vulns(d) == {}
+
+
+# ── cameras ───────────────────────────────────────────────────────────────────
+
+M3U_CONTENT = """\
+#EXTM3U
+#EXTINF:-1,Camera 1
+rtsp://admin:pass@192.168.1.50:554/stream1
+#EXTINF:-1,Camera 2
+rtsp://192.168.1.51:8554/live
+not-a-rtsp-line
+"""
+
+def test_parse_m3u_returns_list():
+    assert isinstance(parse_m3u(M3U_CONTENT), list)
+
+def test_parse_m3u_count():
+    assert len(parse_m3u(M3U_CONTENT)) == 2
+
+def test_parse_m3u_ip():
+    streams = parse_m3u(M3U_CONTENT)
+    ips = {s["ip"] for s in streams}
+    assert "192.168.1.50" in ips
+    assert "192.168.1.51" in ips
+
+def test_parse_m3u_credentials():
+    streams = parse_m3u(M3U_CONTENT)
+    cam = next(s for s in streams if s["ip"] == "192.168.1.50")
+    assert cam["username"] == "admin"
+    assert cam["password"] == "pass"
+
+def test_parse_m3u_no_credentials():
+    streams = parse_m3u(M3U_CONTENT)
+    cam = next(s for s in streams if s["ip"] == "192.168.1.51")
+    assert cam["username"] == ""
+    assert cam["password"] == ""
+
+def test_parse_m3u_port():
+    streams = parse_m3u(M3U_CONTENT)
+    cam = next(s for s in streams if s["ip"] == "192.168.1.51")
+    assert cam["port"] == 8554
+
+def test_parse_m3u_default_port():
+    streams = parse_m3u("rtsp://192.168.1.99/stream\n")
+    assert streams[0]["port"] == 554
+
+def test_parse_m3u_route():
+    streams = parse_m3u(M3U_CONTENT)
+    cam = next(s for s in streams if s["ip"] == "192.168.1.50")
+    assert cam["route"] == "/stream1"
+
+def test_parse_m3u_url_preserved():
+    url = "rtsp://admin:pass@192.168.1.50:554/stream1"
+    streams = parse_m3u(url + "\n")
+    assert streams[0]["url"] == url
+
+def test_parse_m3u_empty():
+    assert parse_m3u("") == []
+
+def test_parse_m3u_skips_non_rtsp():
+    content = "http://example.com/cam\nrtsp://10.0.0.1/live\n"
+    assert len(parse_m3u(content)) == 1
+
+def test_check_deps_returns_dict():
+    deps = check_deps()
+    assert isinstance(deps, dict)
+    assert "cameradar" in deps
+    assert "nmap" in deps
+
+def test_check_deps_values_bool():
+    deps = check_deps()
+    assert all(isinstance(v, bool) for v in deps.values())
